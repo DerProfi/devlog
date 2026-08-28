@@ -1,6 +1,14 @@
 import type { Goal } from '@/types/goals'
 import type { DevLog, Task } from '@/types/devlog'
 import {Locale} from "@/contexts/LanguageContext";
+import {LOCALES} from "@/lib/locales";
+
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+export const SUMMARY_RATE_LIMIT = 5
+export const SUMMARY_RATE_WINDOW_SECONDS = 60
+const configuredQuota = Number(process.env.SUMMARY_MONTHLY_QUOTA || 10)
+export const SUMMARY_MONTHLY_QUOTA = Number.isFinite(configuredQuota) && configuredQuota > 0 ? configuredQuota : 10
+export const SUMMARY_MODEL = process.env.OLLAMA_MODEL_NAME || 'qwen3:8b'
 
 /**
  * Defines the type of period for which a summary is requested.
@@ -90,7 +98,6 @@ export interface SummaryPromptGoalAssessment {
 export interface SummaryPromptResponse {
   goalAssessments: SummaryPromptGoalAssessment[]
 }
-
 
 /**
  * Aggregates the data needed for {@link buildSummaryPrompt}.
@@ -205,4 +212,55 @@ export function buildSummaryPrompt(data: SummaryPromptData, locale: Locale) {
     schema,
     prompt
   }
+}
+
+function isValidDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !DATE_PATTERN.test(value)) return false
+  const date = new Date(`${value}T00:00:00.000Z`)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
+
+export function parsePeriod(value: unknown): SummaryPeriod | null {
+  if (!value || typeof value !== 'object') return null
+  const { type, startDate, endDate } = value as Record<string, unknown>
+  if (!['week', 'month', 'custom'].includes(type as string) || !isValidDate(startDate) || !isValidDate(endDate)) return null
+  if (startDate > endDate) return null
+  return { type: type as SummaryPeriodType, startDate, endDate }
+}
+
+/**
+ * Checks the returned JSON structure from the LLM.
+ * @param value The model output.
+ * @param goalIds The goal ids queried from the database.
+ * @return The validated model output.
+ */
+export function isSummaryResponse(value: unknown, goalIds: Set<string>): value is SummaryPromptResponse {
+  if (!value || typeof value !== 'object' || !Array.isArray((value as SummaryPromptResponse).goalAssessments)) return false
+  const assessments = (value as SummaryPromptResponse).goalAssessments
+  if (assessments.length !== goalIds.size) return false
+
+  const returnedIds = new Set<string>()
+  return assessments.every((assessment) => {
+    const suggestions = assessment?.focusSuggestions
+    const valid = typeof assessment?.goalId === 'string'
+        && goalIds.has(assessment.goalId)
+        && !returnedIds.has(assessment.goalId)
+        && typeof assessment?.progressAssessment === 'string'
+        && assessment.progressAssessment.trim().length > 0
+        && Array.isArray(suggestions)
+        && suggestions.length >= 2
+        && suggestions.length <= 4
+        && suggestions.every((suggestion) => typeof suggestion === 'string' && suggestion.trim().length > 0)
+    if (valid) returnedIds.add(assessment.goalId)
+    return valid
+  })
+}
+
+export function parseModelJson(response: string): unknown {
+  const withoutFence = response.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+  return JSON.parse(withoutFence)
+}
+
+export function isLocale(value: string): value is Locale {
+  return LOCALES.includes(value as Locale);
 }
