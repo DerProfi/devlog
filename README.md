@@ -14,7 +14,7 @@ features included. You can also self-host your own instance (see below).
 
 ## Features
 
-- **Daily DevLog** - capture tasks, learnings, time entries and a short daily
+- **Daily DevLog** — capture tasks, learnings, time entries and a short daily
   reflection.
 - **Goals** — set daily/weekly goals and track your progress against them.
 - **Deep Work** — built-in Pomodoro timer to help you focus.
@@ -37,7 +37,7 @@ features included. You can also self-host your own instance (see below).
 
 ## Getting Started
 
-Everything is "bring your own backend" There is no central service you depend
+Everything is "bring your own backend": there is no central service you depend
 on. To run your own instance you need a free Supabase project and a GitHub
 OAuth app.
 
